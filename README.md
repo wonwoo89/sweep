@@ -1,0 +1,76 @@
+# Sweep
+
+A personal CleanMyMac-style cleaner for macOS: a `sweep` CLI and a SwiftUI app (`Sweep.app`) on one shared core (`SweepCore`).
+Not sandboxed, not for the App Store.
+
+## Build / install
+
+```sh
+scripts/build-app.sh            # -> build/Sweep.app, build/sweep
+scripts/build-app.sh --install  # also copies to ~/Applications and ~/.local/bin
+scripts/make-dmg.sh             # -> build/Sweep-<version>.dmg (app + CLI + install notes) for sharing
+swift test                      # SweepCore tests (safety guard, sizing, parsing)
+```
+
+Requires Xcode (Swift 6 toolchain), macOS 15+. Builds are Apple Silicon (arm64) only.
+
+The DMG is ad-hoc signed and not notarized. Recipients have to clear the quarantine flag once
+(`xattr -dr com.apple.quarantine /Applications/Sweep.app`) or use "Open Anyway" in System Settings.
+
+## Features
+
+| Area | What it does |
+| --- | --- |
+| User caches | `~/Library/Caches/*`. Apple caches and caches of running apps are listed but not pre-selected. |
+| User logs | `~/Library/Logs/*` |
+| Dev caches | DerivedData, DeviceSupport, simulator caches, npm/yarn/bun/gradle/cargo caches. Archives, pnpm store, Maven, and CocoaPods are opt-in. |
+| Simulators | Unavailable simulators via `xcrun simctl delete`. Warns when `xcode-select` points to CommandLineTools. |
+| Project artifacts | `node_modules`, `.next`, `.nuxt`, `.turbo`, `target`, `.build`, `Pods`, `.venv`… only when the parent has a marker file (package.json, Cargo.toml…). Ambiguous names (`build`, `dist`, `vendor`…) are skipped if git tracks them. Only projects idle for N days (default 14) are pre-selected. |
+| Mail downloads / Trash | Need Full Disk Access; reported as an issue instead of "empty" when missing. |
+| Large files | Home folder, excluding `~/Library`, hidden folders, `node_modules`, and packages. Moved to the Trash. |
+| Uninstaller | App bundle + leftovers by bundle id (Application Support, Caches, Containers, Group Containers, Preferences, ByHost, HTTPStorages, WebKit, Saved State, Cookies, LaunchAgents). Folders that only match by app name are opt-in. Refuses running or system apps. |
+| Startup items | Lists user/global LaunchAgents and LaunchDaemons with loaded/running/disabled state. Disable/enable/remove works for user agents; for others it prints the `sudo` command. |
+| Menu bar | Status panel showing Mac health, disk, memory pressure, battery (condition from `system_profiler`, because IOKit's BatteryHealth is unreliable on Apple Silicon), CPU, network throughput, connected Bluetooth devices, and up to two recommendations from the last scan. Samples every 2 s only while the panel is open. Can be turned off in Settings, and launch at login uses `SMAppService`. |
+
+## Safety
+
+Every removal goes through `Safety.check`:
+
+- Only paths inside the home folder can be removed, plus `/Applications/*.app`, which can only be moved to the Trash.
+- Top-level folders (`~/Library`, `~/Library/Caches`, `~/Documents`…) are never removed.
+- Nothing is removed inside protected trees (Keychains, iCloud Drive, CloudStorage, `.ssh`, `.gnupg`, `.aws`, `.kube`…).
+- Permanent deletion is only allowed for regenerable locations (caches, logs, Developer, package-manager caches, the Trash) and for project artifacts that have a marker file. Everything else goes to the Trash.
+
+Sizes are allocated blocks. Hard-linked files count `blocks / nlink`, so pnpm and other hard-link stores are not double counted.
+
+## CLI
+
+```sh
+sweep scan [-d] [--json] [category…]          # categories: caches logs dev simulators projects mail trash
+sweep clean [-n] [-a] [-y] [--to-trash] [category…]   # default: all but trash
+sweep large [--min 200M] [--older 90] [--root PATH]
+sweep rm <path…> [--permanent] [-y]
+sweep apps [query] [--sort size|name|used] [--no-size]
+sweep uninstall <name|bundle id|path…> [-n] [-a] [-y] [--keep-app]
+sweep agents [--all] | sweep agents disable|enable|remove <label>
+sweep doctor
+```
+
+`--root PATH` (repeatable) and `--days N` set the project roots and the idle threshold.
+
+## Permissions
+
+Full Disk Access is needed for the Trash, Mail, and Safari data. The CLI inherits it from the terminal app, and the app needs its own grant.
+The build is ad-hoc signed, and TCC ties grants to the signature, so after a rebuild you may have to toggle the grant off and on again.
+
+## Debug
+
+`build/Sweep.app/Contents/MacOS/Sweep --snapshot <dir>` runs a read-only scan, renders every page in light and dark mode to PNG, and then exits.
+
+## Not included (by design)
+
+System caches under `/Library` and `/private/var/folders` (need a privileged helper), malware scanning, "free up RAM", and stripping language files (it breaks app signatures).
+
+## License
+
+[MIT](LICENSE). This is a personal tool that deletes files: review what it selects before cleaning. It comes with no warranty.
