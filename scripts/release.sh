@@ -31,7 +31,8 @@ fi
 
 SWEEP_REQUIRE_SIGNING=1 scripts/make-dmg.sh
 DMG="build/Sweep-$VERSION.dmg"
-codesign -dvv build/Sweep.app 2>&1 | grep -q "Authority=Sweep Local Signing" \
+SIGINFO=$(codesign -dvv build/Sweep.app 2>&1)
+grep -q "Authority=Sweep Local Signing" <<<"$SIGINFO" \
   || { echo "error: app is not signed with the Sweep certificate" >&2; exit 1; }
 
 git push origin main "$TAG"
