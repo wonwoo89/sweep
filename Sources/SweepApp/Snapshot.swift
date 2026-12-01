@@ -11,7 +11,7 @@ enum SnapshotRunner {
         return args[i + 1]
     }
 
-    static func run(store: Store, dir: String) {
+    static func run(store: Store, monitor: SystemMonitor, dir: String) {
         Task { @MainActor in
             try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
             async let junk: Void = store.scanAll()
@@ -55,6 +55,18 @@ enum SnapshotRunner {
             try? await Task.sleep(for: .seconds(4))
             capture("\(dir)/apps-batch-dark.png")
             store.checkedApps = []
+
+            // Menu bar panel (rendered offscreen).
+            monitor.start()
+            try? await Task.sleep(for: .seconds(4.5))
+            let panel = MenuBarPanel().environment(store).environment(monitor)
+            let r = ImageRenderer(content: panel)
+            r.scale = 2
+            if let img = r.nsImage, let tiff = img.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
+               let png = rep.representation(using: .png, properties: [:]) {
+                try? png.write(to: URL(fileURLWithPath: "\(dir)/menubar-dark.png"))
+            }
+            monitor.stop()
             NSApp.terminate(nil)
         }
     }

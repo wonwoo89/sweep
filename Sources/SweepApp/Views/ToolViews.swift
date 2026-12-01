@@ -476,6 +476,7 @@ private struct AgentRow: View {
 
 struct SettingsView: View {
     @Environment(Store.self) private var store
+    @AppStorage(MenuBarPrefs.showKey) private var showMenuBar = true
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @State private var loginError: String?
 
@@ -483,6 +484,7 @@ struct SettingsView: View {
         @Bindable var store = store
         Form {
             Section("일반") {
+                Toggle("메뉴 막대에 표시", isOn: $showMenuBar)
                 Toggle("로그인 시 실행", isOn: $launchAtLogin)
                     .onChange(of: launchAtLogin) { _, on in
                         do {

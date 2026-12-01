@@ -6,6 +6,8 @@ import SwiftUI
 struct SweepApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @State private var store = Store()
+    @State private var monitor = SystemMonitor()
+    @AppStorage(MenuBarPrefs.showKey) private var showMenuBar = true
 
     var body: some Scene {
         Window("Sweep", id: "main") {
@@ -13,7 +15,7 @@ struct SweepApp: App {
                 .environment(store)
                 .frame(minWidth: 980, minHeight: 640)
                 .onAppear {
-                    if let dir = SnapshotRunner.outputDir { SnapshotRunner.run(store: store, dir: dir) }
+                    if let dir = SnapshotRunner.outputDir { SnapshotRunner.run(store: store, monitor: monitor, dir: dir) }
                 }
         }
         .windowStyle(.hiddenTitleBar)
@@ -27,6 +29,15 @@ struct SweepApp: App {
             }
         }
 
+        MenuBarExtra(isInserted: $showMenuBar) {
+            MenuBarPanel()
+                .environment(store)
+                .environment(monitor)
+        } label: {
+            Image(systemName: "sparkles")
+        }
+        .menuBarExtraStyle(.window)
+
         Settings {
             SettingsView().environment(store)
         }
@@ -39,7 +50,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate(ignoringOtherApps: true)
     }
 
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    /// Keep running in the menu bar after the main window closes (when the menu bar item is enabled).
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        !MenuBarPrefs.showMenuBar
+    }
+}
+
+enum MenuBarPrefs {
+    static let showKey = "showMenuBar"
+    static var showMenuBar: Bool { UserDefaults.standard.object(forKey: showKey) as? Bool ?? true }
 }
 
 struct ContentView: View {
