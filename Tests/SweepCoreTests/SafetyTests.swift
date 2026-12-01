@@ -126,3 +126,18 @@ struct CleanerGroupTests {
                                      error: NSError(domain: NSCocoaErrorDomain, code: NSFileNoSuchFileError)))
     }
 }
+
+@Suite struct CleanerTrashAdminTests {
+    @Test func onlyItemsInsideTheTrashQualify() {
+        let home = Paths.home
+        #expect(Cleaner.isInTrash(home.appendingPathComponent(".Trash/Slack.app")))
+        #expect(!Cleaner.isInTrash(home.appendingPathComponent(".Trash")))
+        #expect(!Cleaner.isInTrash(home.appendingPathComponent(".Trash/../Documents")))
+        #expect(!Cleaner.isInTrash(home.appendingPathComponent("Documents/a")))
+        #expect(!Cleaner.isInTrash(URL(fileURLWithPath: "/Applications/Slack.app")))
+    }
+
+    @Test func adminRemovalRefusesPathsOutsideTheTrash() {
+        #expect(throws: CleanerError.self) { try Cleaner.removeAsAdmin(Paths.home.appendingPathComponent("Documents/x")) }
+    }
+}

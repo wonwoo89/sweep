@@ -51,7 +51,13 @@ public enum Cleaner {
                 report.trashed += item.size
             case .delete:
                 try Safety.check(item.url, removal: .delete)
-                try removeAllowingPartial(item.url)
+                do {
+                    try removeAllowingPartial(item.url)
+                } catch {
+                    // Root-owned items (App Store apps) can't be removed by the user; ask for administrator approval.
+                    guard isInTrash(item.url), FS.exists(item.url) else { throw error }
+                    try removeAsAdmin(item.url)
+                }
                 report.freed += item.size
             case .simctlDelete(let udid):
                 let r = Shell.run("/usr/bin/xcrun", ["simctl", "delete", udid])
@@ -88,6 +94,24 @@ public enum Cleaner {
         return denied && path.hasPrefix("/Applications/") && path.hasSuffix(".app")
     }
 
+    /// True for an item inside the user's Trash (never the Trash folder itself).
+    static func isInTrash(_ url: URL) -> Bool {
+        let trash = Paths.inHome(".Trash").standardizedFileURL.path + "/"
+        let path = url.standardizedFileURL.path
+        return path.hasPrefix(trash) && path.count > trash.count && !path.contains("/../")
+    }
+
+    /// Removes a Trash item with administrator rights (system password prompt). The path is passed as an
+    /// argument and shell-quoted by AppleScript, never spliced into the script text.
+    static func removeAsAdmin(_ url: URL) throws {
+        guard isInTrash(url) else { throw CleanerError.admin("휴지통 밖의 항목입니다") }
+        let script = ["on run argv",
+                      "do shell script \"/bin/rm -rf \" & quoted form of (item 1 of argv) with administrator privileges",
+                      "end run"]
+        let r = Shell.run("/usr/bin/osascript", script.flatMap { ["-e", $0] } + [url.standardizedFileURL.path])
+        guard r.ok else { throw CleanerError.admin(r.stderr.trimmingCharacters(in: .whitespacesAndNewlines)) }
+    }
+
     /// Deletes a folder's contents one by one so a single locked file doesn't abort the rest.
     static func removeAllowingPartial(_ url: URL) throws {
         let fm = FileManager.default
@@ -111,6 +135,10 @@ public enum Cleaner {
     }
 
     static func describe(_ error: Error) -> String {
+        if let e = error as? CleanerError, case .admin(let m) = e {
+            if m.contains("-128") { return "관리자 인증이 취소되어 삭제하지 않았습니다." }
+            return "관리자 권한으로 삭제하지 못했습니다: \(m)"
+        }
         if let e = error as? CleanerError, case .finder(let m) = e {
             if m.contains("-128") { return "관리자 인증이 취소되어 앱을 옮기지 않았습니다." }
             if m.contains("-1743") || m.contains("-600") {
@@ -127,12 +155,14 @@ enum CleanerError: Error, LocalizedError {
     case command(String)
     case partial(String)
     case finder(String)
+    case admin(String)
 
     var errorDescription: String? {
         switch self {
         case .command(let m): "명령 실패: \(m)"
         case .partial(let m): "일부만 삭제됨: \(m)"
         case .finder(let m): "Finder로 옮기지 못했습니다: \(m)"
+        case .admin(let m): "관리자 권한으로 삭제하지 못했습니다: \(m)"
         }
     }
 }
