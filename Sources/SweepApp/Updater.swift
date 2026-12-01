@@ -131,6 +131,10 @@ final class Updater {
         p.arguments = ["-c", "while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; /usr/bin/open \"$2\"",
                        "sh", String(getpid()), target.path]
         try? p.run()
+        // The bundle is already replaced, so quitting can't lose anything. An open sheet can swallow
+        // terminate(_:), which would leave the helper above waiting forever; exit if it doesn't quit.
+        Updater.shared.showSheet = false
         NSApp.terminate(nil)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { exit(0) }
     }
 }
