@@ -1,4 +1,5 @@
 import AppKit
+import SweepCore
 import SwiftUI
 
 /// Debug aid: `SweepApp --snapshot <dir>` scans (read-only), renders every page of the real window
@@ -11,7 +12,7 @@ enum SnapshotRunner {
         return args[i + 1]
     }
 
-    static func run(store: Store, monitor: SystemMonitor, dir: String) {
+    static func run(store: Store, monitor: SystemMonitor, updater: Updater, dir: String) {
         Task { @MainActor in
             try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
             async let junk: Void = store.scanAll()
@@ -56,10 +57,25 @@ enum SnapshotRunner {
             capture("\(dir)/apps-batch-dark.png")
             store.checkedApps = []
 
+            // Update sheet with a sample release (nothing is downloaded).
+            updater.simulateAvailable(ReleaseInfo(
+                version: SemVer("9.9.9")!, tag: "v9.9.9",
+                notes: "## 주요 변경\n- **자동 업데이트**: 새 버전을 앱에서 바로 설치\n- 서명 검증 후 교체\n\n```\ncode fence\n```",
+                pageURL: URL(string: "https://github.com")!, dmgURL: URL(string: "https://github.com/a.dmg")!,
+                signatureURL: nil, publishedAt: Date()))
+            store.route = .overview
+            try? await Task.sleep(for: .seconds(1.2))
+            capture("\(dir)/update-sidebar-dark.png")
+            updater.showSheet = true
+            try? await Task.sleep(for: .seconds(1.5))
+            if let sheet = NSApp.windows.first(where: { $0.isSheet && $0.isVisible }) { capture(sheet, "\(dir)/update-sheet-dark.png") }
+            updater.showSheet = false
+            try? await Task.sleep(for: .seconds(0.8))
+
             // Menu bar panel (rendered offscreen).
             monitor.start()
             try? await Task.sleep(for: .seconds(4.5))
-            let panel = MenuBarPanel().environment(store).environment(monitor)
+            let panel = MenuBarPanel().environment(store).environment(monitor).environment(updater)
             let r = ImageRenderer(content: panel)
             r.scale = 2
             if let img = r.nsImage, let tiff = img.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
@@ -72,8 +88,12 @@ enum SnapshotRunner {
     }
 
     private static func capture(_ file: String) {
-        guard let win = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil }),
-              let frameView = win.contentView?.superview else { return }
+        guard let win = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil && !$0.isSheet }) else { return }
+        capture(win, file)
+    }
+
+    private static func capture(_ win: NSWindow, _ file: String) {
+        guard let frameView = win.contentView?.superview else { return }
         let bounds = frameView.bounds
         guard let rep = frameView.bitmapImageRepForCachingDisplay(in: bounds) else { return }
         frameView.cacheDisplay(in: bounds, to: rep)

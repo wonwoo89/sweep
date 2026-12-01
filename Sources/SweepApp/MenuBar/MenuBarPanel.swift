@@ -6,6 +6,7 @@ import SwiftUI
 struct MenuBarPanel: View {
     @Environment(Store.self) private var store
     @Environment(SystemMonitor.self) private var monitor
+    @Environment(Updater.self) private var updater
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
@@ -134,6 +135,19 @@ struct MenuBarPanel: View {
     // MARK: Recommendations
 
     private var recommendations: [Recommendation] {
+        var head: [Recommendation] = []
+        if updater.isAvailable, let v = updater.latest?.version {
+            head.append(Recommendation(id: "update", symbol: "arrow.down.circle", tint: Theme.accent2,
+                                       title: "새 버전 \(v)", detail: "업데이트를 설치할 수 있습니다.",
+                                       actionTitle: "업데이트") {
+                openMain(nil)
+                updater.showSheet = true
+            })
+        }
+        return Array((head + junkRecommendations).prefix(2))
+    }
+
+    private var junkRecommendations: [Recommendation] {
         if store.results.isEmpty {
             if store.isScanning {
                 return [Recommendation(id: "scanning", symbol: "sparkles", tint: Theme.accent2, title: "스캔 중…",

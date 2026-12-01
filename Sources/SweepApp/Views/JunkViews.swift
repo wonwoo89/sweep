@@ -26,6 +26,7 @@ struct Sidebar: View {
             SidebarItem(route: .agents, title: "시작 항목", symbol: "power", tint: .yellow) { EmptyView() }
 
             Spacer()
+            UpdateSidebarCard()
             HStack(spacing: 7) {
                 Circle().fill(store.hasFullDiskAccess ? Theme.accent : Color.orange).frame(width: 7, height: 7)
                 Text(store.hasFullDiskAccess ? "전체 디스크 접근 허용됨" : "전체 디스크 접근 권한 없음")

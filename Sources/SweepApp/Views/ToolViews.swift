@@ -501,6 +501,7 @@ struct SettingsView: View {
                 Text("메뉴 막대가 켜져 있으면 창을 닫아도 앱이 메뉴 막대에 남습니다.")
                     .font(.caption).foregroundStyle(.secondary)
             }
+            UpdateSettingsSection()
             Section("프로젝트 빌드 산출물") {
                 ForEach(store.projectRoots, id: \.self) { root in
                     HStack {
@@ -540,6 +541,6 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 480, height: 560)
+        .frame(width: 480, height: 640)
     }
 }
