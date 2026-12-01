@@ -333,7 +333,7 @@ func cmdAgents(_ a: Args) {
             print(line)
         }
     }
-    print(dim("\n● 실행 중  ○ 로드됨/안 됨  ✕ 비활성 — sweep agents disable|enable|remove <label> (사용자 에이전트만)"))
+    print(dim("\n● 실행 중  ○ 로드됨/안 됨  ✕ 비활성 — sweep agents disable|enable|remove <label> (시스템 항목은 관리자 인증 필요, Apple 항목 제외)"))
     print(dim("앱이 등록한 로그인 항목은 시스템 설정 > 일반 > 로그인 항목에서 관리합니다."))
 }
 

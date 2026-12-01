@@ -53,8 +53,8 @@ release notes. With several gh accounts, prefix it with `GH_TOKEN=$(gh auth toke
 | Project artifacts | `node_modules`, `.next`, `.nuxt`, `.turbo`, `target`, `.build`, `Pods`, `.venv`… only when the parent has a marker file (package.json, Cargo.toml…). Ambiguous names (`build`, `dist`, `vendor`…) are skipped if git tracks them. Only projects idle for N days (default 14) are pre-selected. |
 | Mail downloads / Trash | Need Full Disk Access; reported as an issue instead of "empty" when missing. |
 | Large files | Home folder, excluding `~/Library`, hidden folders, `node_modules`, and packages. Moved to the Trash. |
-| Uninstaller | App bundle + leftovers by bundle id (Application Support, Caches, Containers, Group Containers, Preferences, ByHost, HTTPStorages, WebKit, Saved State, Cookies, LaunchAgents). Folders that only match by app name are opt-in. Refuses running or system apps. |
-| Startup items | Lists user/global LaunchAgents and LaunchDaemons with loaded/running/disabled state. Disable/enable/remove works for user agents; for others it prints the `sudo` command. |
+| Uninstaller | App bundle + leftovers by bundle id (Application Support, Caches, Containers, Group Containers, Preferences, ByHost, HTTPStorages, WebKit, Saved State, Cookies, LaunchAgents). Folders that only match by app name are opt-in. Refuses running or system apps. Also finds system-level leftovers (`/Library` launchd plists, privileged helper tools, support folders) and moves them to the Trash after one password prompt. |
+| Startup items | Lists user/global LaunchAgents and LaunchDaemons with loaded/running/disabled state. Disable/enable/remove works for user agents without a password. Global agents and system daemons ask for the administrator password; Apple's own items are never touched. |
 | Updates | Checks GitHub `releases/latest` at launch and every 6 hours (can be turned off). Downloads the DMG, verifies the Ed25519 signature, bundle id, version, and code signature, then swaps the app in place and relaunches. Disabled in builds without the public key. |
 | Menu bar | Status panel showing Mac health, disk, memory pressure, battery (condition from `system_profiler`, because IOKit's BatteryHealth is unreliable on Apple Silicon), CPU, network throughput, connected Bluetooth devices, and up to two recommendations from the last scan. Samples every 2 s only while the panel is open. Can be turned off in Settings, and launch at login uses `SMAppService`. |
 
@@ -65,6 +65,8 @@ Every removal goes through `Safety.check`:
 - Only paths inside the home folder can be removed, plus `/Applications/*.app`, which can only be moved to the Trash.
 - Top-level folders (`~/Library`, `~/Library/Caches`, `~/Documents`…) are never removed.
 - Nothing is removed inside protected trees (Keychains, iCloud Drive, CloudStorage, `.ssh`, `.gnupg`, `.aws`, `.kube`…).
+- Items outside the home folder are only touched through `Safety.checkSystem`: direct children of `/Library/{LaunchAgents,LaunchDaemons,PrivilegedHelperTools,Application Support,Caches,Logs,Preferences}`, never Apple's.
+- Root-owned items (App Store apps, files created with `sudo`) are moved or removed with the system password prompt; paths are passed as quoted arguments, never spliced into a script.
 - Permanent deletion is only allowed for regenerable locations (caches, logs, Developer, package-manager caches, the Trash) and for project artifacts that have a marker file. Everything else goes to the Trash.
 
 Sizes are allocated blocks. Hard-linked files count `blocks / nlink`, so pnpm and other hard-link stores are not double counted.

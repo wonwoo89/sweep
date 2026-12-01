@@ -137,7 +137,57 @@ public enum AppUninstaller {
                 scanDir(dir, byName: true) { $0 == app.name }
             }
         }
+        candidates += systemCandidates(for: app)
         return materialize(candidates)
+    }
+
+    /// Leftovers outside the home folder: launchd plists, privileged helper tools and /Library support
+    /// folders. They are moved with administrator approval (`.systemTrash`).
+    static func systemCandidates(for app: InstalledApp, libraryRoot: URL = URL(fileURLWithPath: "/Library")) -> [Candidate] {
+        guard let b = app.bundleID, b.split(separator: ".").count >= 2, !b.hasPrefix("com.apple.") else { return [] }
+        let isB: (String) -> Bool = { $0 == b || $0.hasPrefix(b + ".") }
+        var out: [Candidate] = []
+        var seen = Set<String>()
+
+        func add(_ url: URL, byName: Bool = false, note: String? = nil) {
+            let path = url.standardizedFileURL.path
+            guard FS.exists(url), !path.hasPrefix(app.url.path), seen.insert(path).inserted else { return }
+            out.append(Candidate(url: url, name: url.lastPathComponent, detail: Paths.tilde(url.deletingLastPathComponent()),
+                                 recommended: !byName,
+                                 note: byName ? "앱 이름으로 매칭됨 — 확인 후 선택 (관리자 인증 필요)" : (note ?? "시스템 영역 — 관리자 인증 필요"),
+                                 removal: .systemTrash))
+        }
+        func children(_ rel: String) -> [URL] {
+            if case .success(let e) = FS.children(libraryRoot.appendingPathComponent(rel)) { return e }
+            return []
+        }
+
+        // launchd jobs of the app, and the privileged helper each one starts.
+        for dir in ["LaunchAgents", "LaunchDaemons"] {
+            for plist in children(dir) where plist.pathExtension == "plist" {
+                let dict = NSDictionary(contentsOf: plist) as? [String: Any]
+                let label = (dict?["Label"] as? String) ?? plist.deletingPathExtension().lastPathComponent
+                let program = (dict?["Program"] as? String) ?? (dict?["ProgramArguments"] as? [String])?.first
+                let byLabel = isB(label) || isB(plist.deletingPathExtension().lastPathComponent)
+                let byProgram = program?.hasPrefix(app.url.path + "/") == true
+                guard byLabel || byProgram else { continue }
+                add(plist)
+                if let program, program.hasPrefix(libraryRoot.path + "/PrivilegedHelperTools/") {
+                    add(URL(fileURLWithPath: program), note: "권한 상승 헬퍼 — 관리자 인증 필요")
+                }
+            }
+        }
+        for tool in children("PrivilegedHelperTools") where isB(tool.lastPathComponent) { add(tool, note: "권한 상승 헬퍼 — 관리자 인증 필요") }
+        for dir in ["Application Support", "Caches", "Logs"] {
+            for e in children(dir) where isB(e.lastPathComponent) { add(e) }
+        }
+        for e in children("Preferences") where e.pathExtension == "plist" && isB(e.deletingPathExtension().lastPathComponent) { add(e) }
+        if app.name.count >= 3 {
+            for dir in ["Application Support", "Caches", "Logs"] {
+                for e in children(dir) where e.lastPathComponent == app.name { add(e, byName: true) }
+            }
+        }
+        return out
     }
 
     private static func launchAgentPoints(into appURL: URL, plist name: String) -> Bool {

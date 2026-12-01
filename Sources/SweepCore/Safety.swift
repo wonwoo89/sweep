@@ -47,8 +47,33 @@ public enum Safety {
         return rule.markers.contains { FS.exists(parent.appendingPathComponent($0)) }
     }
 
+    /// System folders whose direct children Sweep may move to the Trash with administrator rights.
+    static let systemRoots: Set<String> = [
+        "/Library/LaunchAgents", "/Library/LaunchDaemons", "/Library/PrivilegedHelperTools",
+        "/Library/Application Support", "/Library/Caches", "/Library/Logs", "/Library/Preferences",
+    ]
+
+    /// Children of the system folders that belong to macOS or are shared infrastructure.
+    static let protectedSystemNames: Set<String> = [
+        "Apple", "SystemConfiguration", "Keychains", "Audio", "ColorSync", "CoreMediaIO", "Printers",
+        "Security", "Extensions", "Frameworks", "PreferencePanes", "Logs", "Caches", "Preferences",
+    ]
+
+    /// Only direct children of `systemRoots` qualify, never Apple's own items, never anything hidden.
+    public static func checkSystem(_ url: URL) throws {
+        let name = url.lastPathComponent
+        let parent = url.deletingLastPathComponent().resolvingSymlinksInPath().path
+        let path = parent + "/" + name
+        guard systemRoots.contains(parent), !name.isEmpty, !name.hasPrefix("."), name != "..", !name.contains("/")
+        else { throw SafetyError.outsideAllowedRoots(path) }
+        if protectedSystemNames.contains(name) || name.hasPrefix("com.apple.") || name.hasPrefix("Apple ") {
+            throw SafetyError.protectedPath(path)
+        }
+    }
+
     /// Throws when `url` must not be removed with `removal`.
     public static func check(_ url: URL, removal: Removal) throws {
+        if case .systemTrash = removal { return try checkSystem(url) }
         // Resolve symlinks in the parent only: removing a symlink removes the link, not its target.
         let parent = url.deletingLastPathComponent().resolvingSymlinksInPath()
         let path = parent.appendingPathComponent(url.lastPathComponent).standardizedFileURL.path

@@ -354,7 +354,7 @@ struct AgentsView: View {
         @Bindable var store = store
         VStack(alignment: .leading, spacing: 14) {
             PageHeader(symbol: "power", tint: .yellow, title: "시작 항목",
-                       subtitle: "로그인·부팅 시 실행되는 LaunchAgent/Daemon. 사용자 에이전트만 여기서 바꿀 수 있습니다.") {
+                       subtitle: "로그인·부팅 시 실행되는 LaunchAgent/Daemon. 전역 에이전트·시스템 데몬은 관리자 인증 후 바뀌고, Apple 항목은 바꿀 수 없습니다.") {
                 HStack(spacing: 8) {
                     Toggle("Apple 항목", isOn: $store.showAppleAgents).toggleStyle(.checkbox).font(.system(size: 12.5))
                     Button("로그인 항목 설정") { NSWorkspace.shared.open(Permissions.loginItemsSettings) }
@@ -388,7 +388,7 @@ struct AgentsView: View {
                                         Text("\(group.count)").font(.system(size: 11)).foregroundStyle(Theme.tertiary)
                                         Spacer()
                                         if scope != .user {
-                                            Text("변경하려면 관리자 권한 필요").font(.system(size: 11)).foregroundStyle(Theme.tertiary)
+                                            Text("변경 시 관리자 인증 필요").font(.system(size: 11)).foregroundStyle(Theme.tertiary)
                                         }
                                     }
                                     .padding(.horizontal, 12)

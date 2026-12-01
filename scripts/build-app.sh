@@ -10,7 +10,7 @@ cd "$(dirname "$0")/.."
 ROOT=$PWD
 APP_NAME="Sweep"
 BUNDLE_ID="dev.local.sweep"
-VERSION="0.1.4"
+VERSION="0.1.5"
 UPDATE_REPO="wonwoo89/sweep"
 CERT_NAME="Sweep Local Signing"
 PUBKEY_FILE="$ROOT/Resources/update-public-key.txt"

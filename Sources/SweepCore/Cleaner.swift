@@ -28,6 +28,8 @@ public enum Cleaner {
         var index = 0
         for group in groups {
             var headFailed = false
+            // System-level items of a group are moved together, so the password is asked once.
+            var systemFailures: [URL: Error]?
             for (j, item) in group.enumerated() {
                 defer { index += 1 }
                 if headFailed {
@@ -35,6 +37,19 @@ public enum Cleaner {
                     continue
                 }
                 progress?(index, total, item)
+                if case .systemTrash = item.removal {
+                    if systemFailures == nil {
+                        systemFailures = Privileged.trashSystemItems(group.filter { $0.removal == .systemTrash }.map(\.url))
+                    }
+                    if let e = systemFailures?[item.url] {
+                        report.failures.append(CleanFailure(item: item, reason: describe(e)))
+                        if j == 0, group.count > 1 { headFailed = true }
+                    } else {
+                        report.trashed += item.size
+                        report.removed.append(item)
+                    }
+                    continue
+                }
                 if !remove(item, into: &report), j == 0, group.count > 1 { headFailed = true }
             }
         }
@@ -55,10 +70,13 @@ public enum Cleaner {
                     try removeAllowingPartial(item.url)
                 } catch {
                     // Root-owned items (App Store apps) can't be removed by the user; ask for administrator approval.
-                    guard isInTrash(item.url), FS.exists(item.url) else { throw error }
-                    try removeAsAdmin(item.url)
+                    guard FS.exists(item.url) else { throw error }
+                    try Privileged.remove(item.url)
                 }
                 report.freed += item.size
+            case .systemTrash:
+                if let e = Privileged.trashSystemItems([item.url])[item.url] { throw e }
+                report.trashed += item.size
             case .simctlDelete(let udid):
                 let r = Shell.run("/usr/bin/xcrun", ["simctl", "delete", udid])
                 if !r.ok { throw CleanerError.command(r.stderr.trimmingCharacters(in: .whitespacesAndNewlines)) }
@@ -72,7 +90,7 @@ public enum Cleaner {
         }
     }
 
-    /// Moves to the Trash. App Store apps are owned by root, so a plain rename is refused;
+    /// Moves to the Trash. App Store apps and some leftovers are owned by root, so a plain rename is refused;
     /// for those, Finder does the move (it asks for administrator approval itself).
     static func trash(_ url: URL) throws {
         do {
@@ -85,31 +103,15 @@ public enum Cleaner {
         }
     }
 
-    /// True for an app bundle in /Applications that couldn't be moved because of permissions.
+    /// True for an app in /Applications or an item in the home folder that couldn't be moved because of permissions
+    /// (root-owned files). `Safety.check` has already approved the path.
     static func needsFinder(_ url: URL, error: Error) -> Bool {
         let ns = error as NSError
         let denied = FS.isPermissionError(error)
             || (ns.domain == NSCocoaErrorDomain && ns.code == NSFileWriteNoPermissionError)
         let path = url.standardizedFileURL.path
-        return denied && path.hasPrefix("/Applications/") && path.hasSuffix(".app")
-    }
-
-    /// True for an item inside the user's Trash (never the Trash folder itself).
-    static func isInTrash(_ url: URL) -> Bool {
-        let trash = Paths.inHome(".Trash").standardizedFileURL.path + "/"
-        let path = url.standardizedFileURL.path
-        return path.hasPrefix(trash) && path.count > trash.count && !path.contains("/../")
-    }
-
-    /// Removes a Trash item with administrator rights (system password prompt). The path is passed as an
-    /// argument and shell-quoted by AppleScript, never spliced into the script text.
-    static func removeAsAdmin(_ url: URL) throws {
-        guard isInTrash(url) else { throw CleanerError.admin("휴지통 밖의 항목입니다") }
-        let script = ["on run argv",
-                      "do shell script \"/bin/rm -rf \" & quoted form of (item 1 of argv) with administrator privileges",
-                      "end run"]
-        let r = Shell.run("/usr/bin/osascript", script.flatMap { ["-e", $0] } + [url.standardizedFileURL.path])
-        guard r.ok else { throw CleanerError.admin(r.stderr.trimmingCharacters(in: .whitespacesAndNewlines)) }
+        let inApplications = path.hasPrefix("/Applications/") && path.hasSuffix(".app")
+        return denied && (inApplications || path.hasPrefix(Paths.home.standardizedFileURL.path + "/"))
     }
 
     /// Deletes a folder's contents one by one so a single locked file doesn't abort the rest.

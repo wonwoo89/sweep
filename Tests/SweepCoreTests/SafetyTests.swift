@@ -127,17 +127,87 @@ struct CleanerGroupTests {
     }
 }
 
-@Suite struct CleanerTrashAdminTests {
-    @Test func onlyItemsInsideTheTrashQualify() {
-        let home = Paths.home
-        #expect(Cleaner.isInTrash(home.appendingPathComponent(".Trash/Slack.app")))
-        #expect(!Cleaner.isInTrash(home.appendingPathComponent(".Trash")))
-        #expect(!Cleaner.isInTrash(home.appendingPathComponent(".Trash/../Documents")))
-        #expect(!Cleaner.isInTrash(home.appendingPathComponent("Documents/a")))
-        #expect(!Cleaner.isInTrash(URL(fileURLWithPath: "/Applications/Slack.app")))
+@Suite struct CleanerFinderHomeTests {
+    @Test func rootOwnedItemsInHomeFallBackToFinder() {
+        let denied = NSError(domain: NSCocoaErrorDomain, code: NSFileWriteNoPermissionError)
+        #expect(Cleaner.needsFinder(Paths.home.appendingPathComponent("Library/Application Support/Logi"), error: denied))
+        #expect(!Cleaner.needsFinder(URL(fileURLWithPath: "/etc/hosts"), error: denied))
+    }
+}
+
+@Suite struct SystemSafetyTests {
+    private func url(_ p: String) -> URL { URL(fileURLWithPath: p) }
+
+    @Test func allowsDirectChildrenOfSystemFolders() throws {
+        try Safety.checkSystem(url("/Library/LaunchDaemons/com.example.helper.plist"))
+        try Safety.checkSystem(url("/Library/PrivilegedHelperTools/com.example.helper"))
+        try Safety.checkSystem(url("/Library/Application Support/Example"))
     }
 
-    @Test func adminRemovalRefusesPathsOutsideTheTrash() {
-        #expect(throws: CleanerError.self) { try Cleaner.removeAsAdmin(Paths.home.appendingPathComponent("Documents/x")) }
+    @Test func refusesEverythingElse() {
+        for p in ["/Library", "/Library/LaunchDaemons", "/Library/Application Support/Example/deep",
+                  "/System/Library/LaunchDaemons/x.plist", "/usr/local/bin/x", "/Library/Preferences/SystemConfiguration",
+                  "/Library/LaunchDaemons/com.apple.launchd.plist", "/Library/Application Support/Apple",
+                  "/Library/LaunchDaemons/.hidden.plist", "/Library/Keychains/System.keychain"] {
+            #expect(throws: SafetyError.self) { try Safety.checkSystem(url(p)) }
+        }
+    }
+
+    @Test func removalChecksRouteSystemItems() {
+        #expect(throws: SafetyError.self) { try Safety.check(url("/Library/LaunchDaemons"), removal: .systemTrash) }
+        #expect(throws: SafetyError.self) { try Safety.check(url("/Library/LaunchDaemons/x.plist"), removal: .trash) }
+    }
+
+    @Test func quotingKeepsPathsLiteral() {
+        #expect(Privileged.quote("/a b/it's") == "'/a b/it'\\''s'")
+        #expect(Privileged.quote("$(rm -rf ~)") == "'$(rm -rf ~)'")
+    }
+
+    @Test func invalidPathsFailBeforeAnyPrompt() {
+        let bad = Paths.home.appendingPathComponent("Documents/x")
+        #expect(Privileged.trashSystemItems([bad])[bad] != nil)
+        #expect(throws: SafetyError.self) { try Privileged.remove(bad.deletingLastPathComponent()) }
+    }
+}
+
+@Suite struct SystemLeftoverScanTests {
+    @Test func findsOnlyThisAppsSystemFiles() throws {
+        let fm = FileManager.default
+        let lib = fm.temporaryDirectory.appendingPathComponent("syslib-\(UUID().uuidString)")
+        defer { try? fm.removeItem(at: lib) }
+        func make(_ rel: String, _ contents: String = "x") throws {
+            let u = lib.appendingPathComponent(rel)
+            try fm.createDirectory(at: u.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try contents.write(to: u, atomically: true, encoding: .utf8)
+        }
+        let helper = lib.appendingPathComponent("PrivilegedHelperTools/org.other.tool").path
+        let plist = """
+        <?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict>
+        <key>Label</key><string>org.other.tool</string>
+        <key>Program</key><string>\(helper)</string></dict></plist>
+        """
+        try make("LaunchDaemons/com.example.app.helper.plist")
+        try make("LaunchAgents/com.example.app.agent.plist")
+        try make("PrivilegedHelperTools/com.example.app.helper")
+        try make("Application Support/com.example.app/data")
+        try make("Preferences/com.example.app.plist")
+        try make("Caches/com.example.apple/x")            // different bundle id sharing a prefix
+        try make("LaunchDaemons/com.unrelated.plist")
+        try make("Application Support/Unrelated/data")
+        // A job named for another label whose program lives in the app bundle.
+        let app = InstalledApp(url: URL(fileURLWithPath: "/Applications/Example.app"), name: "Example",
+                               bundleID: "com.example.app", version: "1", size: 0, lastUsed: nil)
+        try make("LaunchDaemons/org.other.tool.plist", plist.replacingOccurrences(of: helper, with: "/Applications/Example.app/Contents/MacOS/x"))
+
+        let names = Set(AppUninstaller.systemCandidates(for: app, libraryRoot: lib).map(\.name))
+        #expect(names == ["com.example.app.helper.plist", "com.example.app.agent.plist", "com.example.app.helper",
+                          "com.example.app", "com.example.app.plist", "org.other.tool.plist"])
+        #expect(AppUninstaller.systemCandidates(for: app, libraryRoot: lib).allSatisfy { $0.removal == .systemTrash })
+    }
+
+    @Test func appleAppsHaveNoSystemLeftovers() {
+        let app = InstalledApp(url: URL(fileURLWithPath: "/Applications/Safari.app"), name: "Safari",
+                               bundleID: "com.apple.Safari", version: "1", size: 0, lastUsed: nil)
+        #expect(AppUninstaller.systemCandidates(for: app).isEmpty)
     }
 }

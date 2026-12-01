@@ -39,8 +39,10 @@ public struct LaunchItem: Identifiable, Hashable, Codable, Sendable {
     public let owningApp: String?
 
     public var isApple: Bool { label.hasPrefix("com.apple.") }
-    /// Only per-user agents can be changed without administrator rights.
-    public var isEditable: Bool { scope == .user }
+    /// Everything except Apple's own items can be changed; system-wide items ask for a password.
+    public var isEditable: Bool { !isApple }
+    /// True when changing the item shows the administrator password prompt.
+    public var needsAdmin: Bool { scope != .user }
 
     public var status: String {
         if isDisabled { return "비활성" }
@@ -50,12 +52,10 @@ public struct LaunchItem: Identifiable, Hashable, Codable, Sendable {
 }
 
 public enum LaunchAgentError: Error, LocalizedError {
-    case needsAdmin(String)
     case failed(String)
 
     public var errorDescription: String? {
         switch self {
-        case .needsAdmin(let cmd): "관리자 권한이 필요합니다. 터미널에서 실행하세요: \(cmd)"
         case .failed(let msg): msg
         }
     }
@@ -133,17 +133,27 @@ public enum LaunchAgents {
         return AppNames.appName(URL(fileURLWithPath: String(program[..<r.lowerBound]) + ".app"))
     }
 
-    // MARK: - Actions (user scope only)
+    // MARK: - Actions
 
+    /// Per-user items change without a password. Daemons (system domain) and the plist files of
+    /// /Library items ask for administrator approval. Apple's own items are never touched.
     public static func disable(_ item: LaunchItem) throws {
-        try requireEditable(item, verb: "disable")
+        try requireChangeable(item)
+        if item.scope == .systemDaemon {
+            try runPrivileged([["bootout", "system", item.url.path], ["disable", "system/\(item.label)"]], lastMustSucceed: true)
+            return
+        }
         bootout(item)
         let r = Shell.run("/bin/launchctl", ["disable", "\(item.scope.domain)/\(item.label)"])
         if !r.ok { throw LaunchAgentError.failed("비활성화 실패: \(r.stderr)") }
     }
 
     public static func enable(_ item: LaunchItem) throws {
-        try requireEditable(item, verb: "enable")
+        try requireChangeable(item)
+        if item.scope == .systemDaemon {
+            try runPrivileged([["enable", "system/\(item.label)"], ["bootstrap", "system", item.url.path]], lastMustSucceed: false)
+            return
+        }
         let r = Shell.run("/bin/launchctl", ["enable", "\(item.scope.domain)/\(item.label)"])
         if !r.ok { throw LaunchAgentError.failed("활성화 실패: \(r.stderr)") }
         let b = Shell.run("/bin/launchctl", ["bootstrap", item.scope.domain, item.url.path])
@@ -153,27 +163,39 @@ public enum LaunchAgents {
         }
     }
 
-    /// Unloads the agent and moves its plist to the Trash.
+    /// Unloads the item and moves its plist to the Trash.
     public static func remove(_ item: LaunchItem) throws {
-        try requireEditable(item, verb: "remove")
-        bootout(item)
-        try Safety.check(item.url, removal: .trash)
-        try FileManager.default.trashItem(at: item.url, resultingItemURL: nil)
+        try requireChangeable(item)
+        if item.scope == .user {
+            bootout(item)
+            try Safety.check(item.url, removal: .trash)
+            try FileManager.default.trashItem(at: item.url, resultingItemURL: nil)
+            return
+        }
+        if let failure = Privileged.trashSystemItems([item.url])[item.url] {
+            throw LaunchAgentError.failed(Cleaner.describe(failure))
+        }
     }
 
     static func bootout(_ item: LaunchItem) {
         Shell.run("/bin/launchctl", ["bootout", item.scope.domain, item.url.path])
     }
 
-    private static func requireEditable(_ item: LaunchItem, verb: String) throws {
-        guard item.isEditable else {
-            let cmd: String
-            switch verb {
-            case "disable": cmd = "sudo launchctl bootout \(item.scope.domain) \(item.url.path) && sudo launchctl disable \(item.scope.domain)/\(item.label)"
-            case "enable": cmd = "sudo launchctl enable \(item.scope.domain)/\(item.label) && sudo launchctl bootstrap \(item.scope.domain) \(item.url.path)"
-            default: cmd = "sudo launchctl bootout \(item.scope.domain) \(item.url.path) && sudo mv \(item.url.path) ~/.Trash/"
+    private static func requireChangeable(_ item: LaunchItem) throws {
+        guard item.isEditable else { throw LaunchAgentError.failed("Apple 시스템 항목은 변경할 수 없습니다: \(item.label)") }
+    }
+
+    /// Runs launchctl steps as root in one prompt. A failed first step is ignored (the job may not be
+    /// loaded); with `lastMustSucceed` the final step's status is the result.
+    private static func runPrivileged(_ steps: [[String]], lastMustSucceed: Bool) throws {
+        do {
+            let lines = steps.enumerated().map { i, args -> String in
+                let cmd = (["/bin/launchctl"] + args).map(Privileged.quote).joined(separator: " ")
+                return i == steps.count - 1 && lastMustSucceed ? cmd : "\(cmd) || true"
             }
-            throw LaunchAgentError.needsAdmin(cmd)
+            try Privileged.run(lines.joined(separator: "\n"))
+        } catch {
+            throw LaunchAgentError.failed(Cleaner.describe(error))
         }
     }
 }

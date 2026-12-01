@@ -58,6 +58,8 @@ public enum Removal: Codable, Hashable, Sendable {
     case trash
     /// Delete permanently (regenerable data, or items already in the Trash).
     case delete
+    /// System-level item (/Library/…): moved to the Trash with administrator approval.
+    case systemTrash
     /// `xcrun simctl delete <udid>`.
     case simctlDelete(udid: String)
 }
