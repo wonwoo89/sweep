@@ -8,7 +8,7 @@ cd "$(dirname "$0")/.."
 ROOT=$PWD
 APP_NAME="Sweep"
 BUNDLE_ID="dev.local.sweep"
-VERSION="1.1.0"
+VERSION="0.1.0"
 OUT="$ROOT/build"
 APP="$OUT/$APP_NAME.app"
 
