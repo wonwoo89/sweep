@@ -111,3 +111,18 @@ struct CleanerGroupTests {
         #expect(!report.failures.contains { $0.reason == "앱 본체를 옮기지 못해 건너뜀" })
     }
 }
+
+@Suite struct CleanerFinderFallbackTests {
+    private let denied = NSError(domain: NSCocoaErrorDomain, code: NSFileWriteNoPermissionError)
+
+    @Test func appsInApplicationsFallBackToFinder() {
+        #expect(Cleaner.needsFinder(URL(fileURLWithPath: "/Applications/Slack.app"), error: denied))
+    }
+
+    @Test func otherPathsAndErrorsDoNot() {
+        #expect(!Cleaner.needsFinder(URL(fileURLWithPath: "/Applications/Slack"), error: denied))
+        #expect(!Cleaner.needsFinder(URL(fileURLWithPath: "/Users/x/Library/Caches/a.app"), error: denied))
+        #expect(!Cleaner.needsFinder(URL(fileURLWithPath: "/Applications/Slack.app"),
+                                     error: NSError(domain: NSCocoaErrorDomain, code: NSFileNoSuchFileError)))
+    }
+}

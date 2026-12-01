@@ -47,7 +47,7 @@ public enum Cleaner {
             case .trash:
                 try Safety.check(item.url, removal: .trash)
                 unloadIfLaunchAgent(item.url)
-                try FileManager.default.trashItem(at: item.url, resultingItemURL: nil)
+                try trash(item.url)
                 report.trashed += item.size
             case .delete:
                 try Safety.check(item.url, removal: .delete)
@@ -64,6 +64,28 @@ public enum Cleaner {
             report.failures.append(CleanFailure(item: item, reason: describe(error)))
             return false
         }
+    }
+
+    /// Moves to the Trash. App Store apps are owned by root, so a plain rename is refused;
+    /// for those, Finder does the move (it asks for administrator approval itself).
+    static func trash(_ url: URL) throws {
+        do {
+            try FileManager.default.trashItem(at: url, resultingItemURL: nil)
+        } catch {
+            guard needsFinder(url, error: error) else { throw error }
+            let script = ["on run argv", "tell application \"Finder\" to delete (POSIX file (item 1 of argv) as alias)", "end run"]
+            let r = Shell.run("/usr/bin/osascript", script.flatMap { ["-e", $0] } + [url.path])
+            guard r.ok else { throw CleanerError.finder(r.stderr.trimmingCharacters(in: .whitespacesAndNewlines)) }
+        }
+    }
+
+    /// True for an app bundle in /Applications that couldn't be moved because of permissions.
+    static func needsFinder(_ url: URL, error: Error) -> Bool {
+        let ns = error as NSError
+        let denied = FS.isPermissionError(error)
+            || (ns.domain == NSCocoaErrorDomain && ns.code == NSFileWriteNoPermissionError)
+        let path = url.standardizedFileURL.path
+        return denied && path.hasPrefix("/Applications/") && path.hasSuffix(".app")
     }
 
     /// Deletes a folder's contents one by one so a single locked file doesn't abort the rest.
@@ -89,6 +111,13 @@ public enum Cleaner {
     }
 
     static func describe(_ error: Error) -> String {
+        if let e = error as? CleanerError, case .finder(let m) = e {
+            if m.contains("-128") { return "관리자 인증이 취소되어 앱을 옮기지 않았습니다." }
+            if m.contains("-1743") || m.contains("-600") {
+                return "Finder 제어 권한이 없습니다. 시스템 설정 → 개인정보 보호 및 보안 → 자동화에서 Sweep의 Finder를 허용하세요."
+            }
+            return "Finder로 옮기지 못했습니다: \(m)"
+        }
         if FS.isPermissionError(error) { return "권한 없음 (SIP 보호 또는 전체 디스크 접근 권한 필요)" }
         return (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
     }
@@ -97,11 +126,13 @@ public enum Cleaner {
 enum CleanerError: Error, LocalizedError {
     case command(String)
     case partial(String)
+    case finder(String)
 
     var errorDescription: String? {
         switch self {
         case .command(let m): "명령 실패: \(m)"
         case .partial(let m): "일부만 삭제됨: \(m)"
+        case .finder(let m): "Finder로 옮기지 못했습니다: \(m)"
         }
     }
 }

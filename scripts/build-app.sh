@@ -10,7 +10,7 @@ cd "$(dirname "$0")/.."
 ROOT=$PWD
 APP_NAME="Sweep"
 BUNDLE_ID="dev.local.sweep"
-VERSION="0.1.1"
+VERSION="0.1.2"
 UPDATE_REPO="wonwoo89/sweep"
 CERT_NAME="Sweep Local Signing"
 PUBKEY_FILE="$ROOT/Resources/update-public-key.txt"
@@ -72,6 +72,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSPrincipalClass</key><string>NSApplication</string>
+  <key>NSAppleEventsUsageDescription</key><string>App Store로 설치한 앱처럼 직접 옮길 수 없는 앱을 Finder를 통해 휴지통으로 옮깁니다.</string>
   $UPDATE_KEYS
 </dict>
 </plist>
