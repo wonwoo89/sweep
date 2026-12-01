@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Builds Sweep.app + CLI and packages them into build/Sweep-<version>.dmg for sharing.
-# The app is ad-hoc signed (no Developer ID), so recipients must clear quarantine once (see 설치 방법.txt).
+# No Developer ID, so recipients clear quarantine once (see 설치 방법.txt). When the update signing key is in
+# the keychain (scripts/setup-signing.sh), also writes build/Sweep-<version>.dmg.sig for auto-update.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -19,7 +20,7 @@ mkdir -p "$STAGE/CLI"
 cp "$OUT/sweep" "$STAGE/CLI/sweep"
 
 cat > "$STAGE/설치 방법.txt" <<'TXT'
-Sweep — macOS 정리 도구 (사내 공유용, Apple 공증 없음)
+Sweep — macOS 정리 도구 (개인 제작, Apple 공증 없음)
 
 [앱 설치]
 1. Sweep.app 을 Applications 폴더로 끌어다 놓습니다.
@@ -28,6 +29,7 @@ Sweep — macOS 정리 도구 (사내 공유용, Apple 공증 없음)
    또는: 앱을 열어 경고가 뜨면 시스템 설정 > 개인정보 보호 및 보안 > 하단 "그래도 열기"
 3. (권장) 시스템 설정 > 개인정보 보호 및 보안 > 전체 디스크 접근 권한에 Sweep 추가
    → 휴지통·메일 첨부까지 스캔됩니다. 권한을 준 뒤 앱을 다시 실행하세요.
+4. 다음 버전부터는 앱이 새 버전을 알려 주고 직접 설치합니다 (설정 > 업데이트).
 
 [CLI 설치 (선택)]
   mkdir -p ~/.local/bin
@@ -47,3 +49,18 @@ rm -f "$DMG"
 hdiutil create -volname "Sweep" -srcfolder "$STAGE" -ov -format UDZO -fs HFS+ "$DMG" >/dev/null
 codesign --force --sign - "$DMG"
 echo "dmg: $DMG ($(du -h "$DMG" | cut -f1))"
+
+# Release signature (Ed25519 over the DMG bytes) checked by the in-app updater.
+SIG="$DMG.sig"
+rm -f "$SIG"
+if security find-generic-password -s "Sweep Update Signing Key" -a sweep >/dev/null 2>&1; then
+  security find-generic-password -s "Sweep Update Signing Key" -a sweep -w \
+    | swift scripts/update-sign.swift sign "$DMG" > "$SIG"
+  swift scripts/update-sign.swift verify "$DMG" "$SIG" Resources/update-public-key.txt >/dev/null
+  echo "sig: $SIG"
+elif [[ "${SWEEP_REQUIRE_SIGNING:-}" == 1 ]]; then
+  echo "error: update signing key not in keychain (run scripts/setup-signing.sh)" >&2
+  exit 1
+else
+  echo "warning: no update signing key, skipped $SIG" >&2
+fi
